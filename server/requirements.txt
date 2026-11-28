@@ -1,0 +1,9 @@
+# Runtime
+fastapi>=0.110,<1
+uvicorn[standard]>=0.27,<1
+yt-dlp>=2024.8.6
+pydantic>=2,<3
+
+# Test-only (kept here so `pip install -r requirements.txt` is enough to run pytest)
+httpx>=0.27,<1
+pytest>=8,<10
