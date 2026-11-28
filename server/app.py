@@ -365,6 +365,7 @@ def _classify_error(exc: Exception) -> ApiError:
         pieces.append(str(current))
         current = current.__cause__ or current.__context__
     text = " ".join(pieces).lower()
+    logger.warning("yt-dlp failure details: %s", text[:1000])
 
     if isinstance(exc, (socket.timeout, TimeoutError)) or TIMEOUT_RE.search(text):
         return ApiError(
