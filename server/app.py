@@ -1,6 +1,7 @@
 """Lightweight public-video audio extraction API.
 
-FastAPI + yt-dlp + ffmpeg.  No cookies, no login, no user-supplied credentials.
+FastAPI + yt-dlp + ffmpeg. No login credentials or cookies are supplied by
+clients; an optional server-side Instagram cookies.txt may be configured.
 
 Contract (see server/README.md and BACKEND_DEPLOY.md):
   GET  /health  -> {"status": "ok", "version": "1.0.0"}
@@ -100,6 +101,11 @@ TIMEOUT_RE = re.compile(
 
 # Optional app token. Empty means "allow everyone" (default).
 AUDIO_LINK_TOKEN = os.getenv("AUDIO_LINK_TOKEN", "").strip()
+
+# Optional Netscape-format cookies.txt content, used only when configured.
+# Instagram rate-limits anonymous requests; a logged-in session avoids that.
+# Never commit this value — it is read from the environment at container start.
+INSTAGRAM_COOKIES = os.getenv("INSTAGRAM_COOKIES", "")
 
 
 def _env_bool(name: str) -> bool:
@@ -326,8 +332,17 @@ def _check_rate_limit(request: Request) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _cookie_file(workdir: Path) -> str | None:
+    """Write configured cookies into the per-request temp dir, if any."""
+    if not INSTAGRAM_COOKIES.strip():
+        return None
+    path = workdir / "cookies.txt"
+    path.write_text(INSTAGRAM_COOKIES, encoding="utf-8")
+    return str(path)
+
+
 def _ydl_options(workdir: Path, codec: str) -> dict[str, Any]:
-    return {
+    options: dict[str, Any] = {
         "noplaylist": True,
         "format": "bestaudio/best",
         "outtmpl": str(workdir / "audio.%(ext)s"),
@@ -348,6 +363,11 @@ def _ydl_options(workdir: Path, codec: str) -> dict[str, Any]:
         ],
         "logger": _QuietLogger(),
     }
+    cookie_file = _cookie_file(workdir)
+    if cookie_file:
+        # yt-dlp only sends cookies whose domain matches the target host.
+        options["cookiefile"] = cookie_file
+    return options
 
 
 def _clear_workdir(workdir: Path) -> None:
