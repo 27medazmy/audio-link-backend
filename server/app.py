@@ -81,8 +81,17 @@ TRACKING_QUERY_KEYS = frozenset(
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 TRAILING_JUNK_RE = re.compile(r"[.,;!?)\]}'\"]+$")
 PRIVATE_RE = re.compile(
-    r"\b(private|sign[ -]?in|log[ -]?in|login|age[- ]?(?:gate|restrict)"
-    r"|cookies?|members?[- ]?only|authentication|bot)\b",
+    r"\b(private (?:video|account|content|post|reel)|video is private"
+    r"|account is private|login required|sign in to (?:view|continue|watch)"
+    r"|log in to (?:view|continue|watch)|age[- ]?(?:gate|restricted)"
+    r"|members?[- ]?only)\b",
+    re.IGNORECASE,
+)
+# Instagram redirects anonymous requests to a login page when its rate limit is
+# hit. That text must not be mistaken for a genuine private/login-gated video.
+RATE_LIMIT_RE = re.compile(
+    r"\b(exceeded the rate[- ]limit|rate[- ]limit for accessing posts anonymously"
+    r"|too many requests|http error 429)\b",
     re.IGNORECASE,
 )
 TIMEOUT_RE = re.compile(
@@ -371,6 +380,12 @@ def _classify_error(exc: Exception) -> ApiError:
         return ApiError(
             504, "network_timeout", "The source took too long to respond. Please try again."
         )
+    if RATE_LIMIT_RE.search(text):
+        return ApiError(
+            429,
+            "rate_limited",
+            "The source is rate-limiting anonymous requests. Please try again later.",
+        )
     if PRIVATE_RE.search(text):
         return ApiError(
             403,
@@ -400,7 +415,11 @@ def _download_audio(url: str, workdir: Path) -> tuple[Path, dict[str, Any], str]
             last_error = exc
             classified = _classify_error(exc)
             # These will not be fixed by switching codecs; fail fast.
-            if classified.code in {"network_timeout", "private_or_login_required"}:
+            if classified.code in {
+                "network_timeout",
+                "private_or_login_required",
+                "rate_limited",
+            }:
                 raise classified from exc
 
     raise _classify_error(last_error or RuntimeError("Extraction failed"))
