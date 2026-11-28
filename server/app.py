@@ -102,10 +102,11 @@ TIMEOUT_RE = re.compile(
 # Optional app token. Empty means "allow everyone" (default).
 AUDIO_LINK_TOKEN = os.getenv("AUDIO_LINK_TOKEN", "").strip()
 
-# Optional Netscape-format cookies.txt content, used only when configured.
+# Optional Instagram cookie data, used only when configured. Accepts either a
+# raw `Cookie` request-header value or a full Netscape cookies.txt file.
 # Instagram rate-limits anonymous requests; a logged-in session avoids that.
 # Never commit this value — it is read from the environment at container start.
-INSTAGRAM_COOKIES = os.getenv("INSTAGRAM_COOKIES", "")
+INSTAGRAM_COOKIES = os.getenv("INSTAGRAM_COOKIES", "").strip()
 
 
 def _env_bool(name: str) -> bool:
@@ -333,11 +334,40 @@ def _check_rate_limit(request: Request) -> None:
 
 
 def _cookie_file(workdir: Path) -> str | None:
-    """Write configured cookies into the per-request temp dir, if any."""
-    if not INSTAGRAM_COOKIES.strip():
+    """Write configured Instagram cookies into the per-request temp dir."""
+    if not INSTAGRAM_COOKIES:
         return None
+
     path = workdir / "cookies.txt"
-    path.write_text(INSTAGRAM_COOKIES, encoding="utf-8")
+    if (
+        INSTAGRAM_COOKIES.startswith("# Netscape HTTP Cookie File")
+        or "\t" in INSTAGRAM_COOKIES
+    ):
+        text = INSTAGRAM_COOKIES
+    else:
+        lines = ["# Netscape HTTP Cookie File"]
+        for item in INSTAGRAM_COOKIES.split(";"):
+            name, separator, value = item.strip().partition("=")
+            if not separator or not name:
+                continue
+            lines.append(
+                "\t".join(
+                    [
+                        ".instagram.com",
+                        "TRUE",
+                        "/",
+                        "TRUE",
+                        "2147483647",
+                        name.strip(),
+                        value.strip(),
+                    ]
+                )
+            )
+        if len(lines) == 1:
+            return None
+        text = "\n".join(lines) + "\n"
+
+    path.write_text(text, encoding="utf-8")
     return str(path)
 
 
@@ -404,7 +434,7 @@ def _classify_error(exc: Exception) -> ApiError:
         return ApiError(
             429,
             "rate_limited",
-            "The source is rate-limiting anonymous requests. Please try again later.",
+            "The source is rate-limiting requests. Please try again later.",
         )
     if PRIVATE_RE.search(text):
         return ApiError(

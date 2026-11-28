@@ -118,3 +118,21 @@ def test_generic_failure_maps_to_422(monkeypatch):
     response = client.post("/extract", json={"url": PUBLIC_URL})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "extraction_failed"
+
+
+def test_cookie_header_is_written_for_yt_dlp(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        backend, "INSTAGRAM_COOKIES", "sessionid=abc123; csrftoken=xyz; broken"
+    )
+    cookie_file = backend._cookie_file(tmp_path)
+    assert cookie_file is not None
+    text = Path(cookie_file).read_text(encoding="utf-8")
+    assert text.startswith("# Netscape HTTP Cookie File\n")
+    assert ".instagram.com\tTRUE\t/\tTRUE\t2147483647\tsessionid\tabc123" in text
+    assert ".instagram.com\tTRUE\t/\tTRUE\t2147483647\tcsrftoken\txyz" in text
+    assert "broken" not in text
+
+
+def test_no_cookie_file_when_unset(tmp_path, monkeypatch):
+    monkeypatch.setattr(backend, "INSTAGRAM_COOKIES", "")
+    assert backend._cookie_file(tmp_path) is None
